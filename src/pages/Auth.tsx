@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { useAuth } from '@/contexts/AuthContext';
+import { DEMO_EMAIL, startDemo } from '@/integrations/supabase/demo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
@@ -31,7 +33,7 @@ export default function Auth() {
 
   const form = useForm<AuthFormData>({
     resolver: zodResolver(authSchema),
-    defaultValues: { email: 'demo@lifescript.com', password: 'demopassword123', displayName: 'Demo User' },
+    defaultValues: { email: DEMO_EMAIL, password: 'demopassword123', displayName: 'Demo User' },
   });
 
   // Redirect if already logged in
@@ -66,37 +68,18 @@ export default function Auth() {
     setShowContent(true);
   };
 
-  const handleDemoLogin = async () => {
+  const handleDemoLogin = () => {
     setLoading(true);
-    const demoEmail = 'demo@lifescript.com';
-    const demoPassword = 'demopassword123';
-    try {
-      let { error } = await signIn(demoEmail, demoPassword);
-      
-      // If the user does not exist in this Supabase instance yet, sign them up
-      if (error && (
-        error.message.toLowerCase().includes('invalid login credentials') || 
-        error.message.toLowerCase().includes('user not found') ||
-        error.message.toLowerCase().includes('invalid credentials')
-      )) {
-        const signupRes = await signUp(demoEmail, demoPassword, 'Demo User');
-        error = signupRes.error;
-      }
-
-      if (error) {
-        toast({ title: 'Error', description: error.message, variant: 'destructive' });
-      } else {
-        toast({ title: 'Welcome to Demo Mode!', description: 'Redirecting to dashboard...' });
-        navigate('/dashboard');
-      }
-    } catch (err: any) {
-      toast({ title: 'Error', description: err.message || 'An unexpected error occurred', variant: 'destructive' });
-    } finally {
-      setLoading(false);
-    }
+    startDemo();
   };
 
   const onSubmit = async (data: AuthFormData) => {
+    // The form starts filled in with the demo account.
+    if (data.email === DEMO_EMAIL) {
+      handleDemoLogin();
+      return;
+    }
+
     setLoading(true);
     try {
       const { error } = isLogin 
@@ -104,7 +87,10 @@ export default function Auth() {
         : await signUp(data.email, data.password, data.displayName);
 
       if (error) {
-        toast({ title: 'Error', description: error.message, variant: 'destructive' });
+        const description = isAuthRetryableFetchError(error)
+          ? 'The account server cannot be reached. Choose Explore Demo Account to look around.'
+          : error.message;
+        toast({ title: 'Error', description, variant: 'destructive' });
       } else {
         toast({ title: isLogin ? 'Welcome back!' : 'Account created!', description: 'Redirecting to dashboard...' });
         navigate('/dashboard');
